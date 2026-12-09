@@ -1,0 +1,47 @@
+# Keil / GCC / CMake build artifacts
+*.o
+*.d
+*.crf
+*.axf
+*.map
+*.htm
+*.lnp
+*.dep
+*.lst
+*.sct
+*.bak
+*.iex
+*.hex
+*.bin
+*.elf
+*.uvguix*
+*.uvoptx
+*.build_log.htm
+*.dbgconf
+build.log
+DebugConfig/
+RTE/
+build/
+MDK-ARM/w25q64_test/
+MDK-ARM/member_b_demo/
+MDK-ARM/clz_part/
+MDK-ARM/clz_F407/
+MDK-ARM/MonitorF407/
+
+# Python / local runtime
+__pycache__/
+*.pyc
+*.sqlite3
+*.db
+BodyDiary/data/
+
+# Secrets & local network configs (never commit!)
+net_local.h
+onenet_config.json
+
+# Large binary archives & videos
+*.mp4
+*.zip
+*.docx
+*.pdf
+*.pptx

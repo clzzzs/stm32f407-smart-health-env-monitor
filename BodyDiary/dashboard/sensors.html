@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>传感器 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  
+  <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="plot.js"></script>
+  <script defer src="archive.js"></script>
+  <script defer src="sensors.js"></script>
+</head>
+<body data-view="sensors">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<div class="wrap inner sensors">
+      <div class="page-top">
+        <h1>传感器</h1>
+        <div role="group" aria-label="查看传感器" class="switch" id="pickSensor">
+          <button data-sensor="max30102">MAX30102</button>
+          <button data-sensor="dht20">DHT20</button>
+          <button data-sensor="bh1750">BH1750</button>
+        </div>
+      </div>
+      <div class="sensor-intro">
+        <div><h2 id="sensorName">指尖的脉搏</h2><p id="sensorCopy"></p></div>
+        <div class="now">
+          <p id="sensorStamp" class="note"></p>
+          <p id="sensorReading"></p>
+          <p id="checksum" class="note" hidden></p>
+        </div>
+      </div>
+      <section id="archiveSection">
+        <div class="head-row graph-tools">
+          <div>
+            <h2>脉搏波实测存档</h2>
+            <p class="note">2026 年 12 月 23 日　25 Hz　24 个采样点</p>
+          </div>
+          <div class="switch" role="group" aria-label="切换存档通道">
+            <button data-channel="ir" aria-pressed="true">红外光</button>
+            <button data-channel="red" aria-pressed="false">红光</button>
+          </div>
+        </div>
+        <p class="caption">三条曲线的纵轴独立，时间轴一致。轻触任意点，同时查看三个处理阶段的数值。</p>
+        <div id="archiveGraphs"></div>
+        <div class="archive-tools">
+          <button class="secondary" id="waveExport"><span data-icon="download"></span>导出 24 点原表</button>
+          <a class="textlink" data-route="comparison">血氧仪对照<span data-icon="arrow"></span></a>
+        </div>
+      </section>
+      <section id="envSection" hidden>
+        <div class="head-row graph-tools">
+          <h2 id="envHeading">环境变化</h2>
+          <div class="switch" id="envSwitch" role="group" aria-label="温湿度趋势">
+            <button data-env="temp" aria-pressed="true">温度</button>
+            <button data-env="humi" aria-pressed="false">湿度</button>
+          </div>
+        </div>
+        <p class="note" id="envRange"></p>
+        <div class="plot big-plot" id="envPlot"></div>
+        <a class="textlink" id="envLink">查看完整趋势<span data-icon="arrow"></span></a>
+      </section>
+      <details class="fold" id="science">
+        <summary><span id="principle"></span><span data-icon="chevron"></span></summary>
+        <div id="formula" class="prose"></div>
+      </details>
+      <details class="fold" id="wiring">
+        <summary>接口与接线<span data-icon="chevron"></span></summary>
+        <div id="bus" class="prose"></div>
+      </details>
+    </div>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

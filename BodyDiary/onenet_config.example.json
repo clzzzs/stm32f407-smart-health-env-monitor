@@ -1,0 +1,16 @@
+{
+  "product_id": "填写产品ID",
+  "device_name": "填写设备名",
+  "api_base": "https://iot-api.heclouds.com",
+  "auth_version": "2022-05-01",
+  "auth_method": "sha1",
+  "access_key": "在本机填写产品API凭据，不要提交到群文件",
+  "poll_interval_s": 2.0,
+  "request_timeout_s": 6.0,
+  "http_host": "127.0.0.1",
+  "http_port": 8123,
+  "stale_after_s": 6.0,
+  "offline_after_s": 10.0,
+  "history_limit": 300,
+  "db_path": "data/onenet_history.sqlite3"
+}

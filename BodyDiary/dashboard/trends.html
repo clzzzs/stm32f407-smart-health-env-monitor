@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>趋势 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  
+  <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="pages.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="plot.js"></script>
+  <script defer src="trends.js"></script>
+</head>
+<body data-view="trends">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<div class="wrap inner trends">
+      <div class="page-top">
+        <h1>变化趋势</h1>
+        <button id="freeze" class="secondary"><span data-icon="pause"></span>暂停刷新</button>
+      </div>
+      <div class="metric-tabs" role="group" aria-label="选择指标" id="metricTabs"></div>
+      <section class="overview" aria-labelledby="dataHeading">
+        <div>
+          <h2 id="dataHeading">最近心率</h2>
+          <p class="jumbo" id="big"></p>
+        </div>
+        <div class="stats" id="stats"></div>
+        <div class="switch" role="group" aria-label="选择时段">
+          <button data-span="60">1 分钟</button>
+          <button data-span="120">2 分钟</button>
+          <button data-span="auto">最近有效</button>
+          <button data-span="0">真实时间轴</button>
+        </div>
+      </section>
+      <div class="plot big-plot" id="mainPlot"></div>
+      <div class="plot-sub"><p id="coverage"></p><p id="quality"></p></div>
+      <p class="note" id="trendState" role="status"></p>
+      <section class="observation">
+        <div>
+          <h2 id="insightTitle">这段时间里</h2>
+          <p id="insight"></p>
+          <a class="textlink" data-route="records">查阅记录<span data-icon="arrow"></span></a>
+        </div>
+        <div>
+          <h2 id="sourceTitle">数据来源</h2>
+          <p id="interpret"></p>
+          <a class="textlink" id="sensorLink">了解传感器<span data-icon="arrow"></span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

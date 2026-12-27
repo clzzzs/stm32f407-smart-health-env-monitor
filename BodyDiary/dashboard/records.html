@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>记录 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  
+  <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="pages.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="records.js"></script>
+</head>
+<body data-view="records">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<div class="wrap inner journal">
+      <div class="page-top">
+        <h1>采样记录</h1>
+        <button class="secondary" id="export"><span data-icon="download"></span>导出当日 CSV</button>
+      </div>
+      <div class="journal-grid">
+        <aside class="calendar">
+          <img class="window" src="assets/window.webp" width="896" height="1120" alt="">
+          <div>
+            <div class="calendar-pager">
+              <button class="roundlink" aria-label="上一个有记录的日期" data-icon="prev" id="olderDate"></button>
+              <span id="month"></span>
+              <button class="roundlink" aria-label="下一个有记录的日期" data-icon="next" id="newerDate"></button>
+            </div>
+            <div id="day"></div>
+            <p id="weekday"></p>
+          </div>
+          <div>
+            <p id="count"></p>
+            <p class="note" id="recordSource"></p>
+            <button class="textlink" id="refresh"><span data-icon="refresh"></span>更新记录</button>
+          </div>
+        </aside>
+        <section class="timeline">
+          <div class="head-row">
+            <h2 id="timelineTitle">按时间回看</h2>
+            <div class="switch" role="group" aria-label="记录顺序">
+              <button data-order="desc" aria-pressed="true">从新到旧</button>
+              <button data-order="asc" aria-pressed="false">从旧到新</button>
+            </div>
+          </div>
+          <p class="note" id="snapNote" role="status"></p>
+          <p class="note" id="recordLive" role="status"></p>
+          <div id="entries"></div>
+          <div class="pager" id="pages">
+            <button class="roundlink" id="prevPage" data-icon="prev" aria-label="上一页"></button>
+            <span id="pageCount"></span>
+            <button class="roundlink" id="nextPage" data-icon="next" aria-label="下一页"></button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

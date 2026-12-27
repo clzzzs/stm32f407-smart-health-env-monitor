@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>设备与数据 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  
+  <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="device.js"></script>
+</head>
+<body data-view="device">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<div class="wrap inner device">
+      <div class="page-top"><h1>设备与数据</h1><a id="modeSwitch" class="secondary"></a></div>
+      <div class="device-lead">
+        <section aria-labelledby="typeLabel">
+          <p class="note" id="typeLabel">当前来源</p>
+          <h2 id="deviceMode">读取中…</h2>
+          <p id="deviceSummary"></p>
+          <div class="flow" aria-label="当前页面的数据路径" id="flow"></div>
+        </section>
+        <dl class="props" id="feedProps"></dl>
+      </div>
+      <section class="hardware" aria-labelledby="hardwareTitle">
+        <header class="hardware-head">
+          <p class="note">原型硬件</p>
+          <h2 id="hardwareTitle">硬件组成与采集链路</h2>
+          <p class="hardware-sub">STM32F407 负责采集，ESP8266 负责联网，传感器数据进入 OneNET 云平台。</p>
+          <p class="hardware-note">两组 I²C 总线连接体征与环境传感器，USART1 用于调试输出，USART2 连接 ESP8266。</p>
+        </header>
+
+        <div class="hardware-grid" aria-label="硬件组成实物图">
+          <article class="hw-card hw-card-board">
+            <figure class="hw-photo hw-photo-dark">
+              <img src="assets/hw-stm32.webp" alt="STM32F407 主控板：正式 PCB 开发板正面实物图" loading="lazy" width="681" height="1100">
+            </figure>
+            <h3>STM32F407 主控板</h3>
+            <p>运行采集、滤波和通信程序</p>
+          </article>
+          <article class="hw-card">
+            <figure class="hw-photo">
+              <img src="assets/hw-max30102.webp" alt="MAX30102 心率与血氧模块近照" loading="lazy" width="1500" height="1068">
+            </figure>
+            <h3>MAX30102</h3>
+            <p>采集红光和红外信号，计算心率与血氧</p>
+          </article>
+          <article class="hw-card">
+            <div class="hw-photo hw-photo-duo">
+              <figure>
+                <img src="assets/hw-dht20.webp" alt="DHT20 温湿度传感器模块近照" loading="lazy" width="689" height="564">
+                <figcaption>DHT20</figcaption>
+              </figure>
+              <figure>
+                <img src="assets/hw-bh1750.webp" alt="BH1750 光照传感器模块近照" loading="lazy" width="744" height="1000">
+                <figcaption>BH1750</figcaption>
+              </figure>
+            </div>
+            <h3>环境传感器</h3>
+            <p>采集温度、湿度和光照</p>
+          </article>
+        </div>
+
+        <div class="hw-chain" role="group" aria-label="采集链路：传感器经 I²C 接入 STM32F407，经 USART2 连接 ESP8266，再经 MQTT 上报 OneNET">
+          <div class="hw-node">
+            <span>传感器</span>
+            <strong>MAX30102 / DHT20 / BH1750</strong>
+          </div>
+          <div class="hw-link" aria-hidden="true"><em>I²C</em><i></i></div>
+          <div class="hw-node">
+            <span>主控</span>
+            <strong>STM32F407</strong>
+          </div>
+          <div class="hw-link" aria-hidden="true"><em>USART2</em><i></i></div>
+          <div class="hw-node hw-node-wifi">
+            <img src="assets/hw-esp01s.webp" alt="ESP-01S Wi-Fi 模块实物图" loading="lazy" width="547" height="900">
+            <div><span>无线联网</span><strong>ESP8266</strong></div>
+          </div>
+          <div class="hw-link" aria-hidden="true"><em>MQTT</em><i></i></div>
+          <div class="hw-node">
+            <span>云端</span>
+            <strong>OneNET</strong>
+          </div>
+        </div>
+        <p class="hardware-foot">ESP-01S 模块负责无线联网与 OneNET 数据上报。</p>
+        <a class="textlink" data-route="sensors">查看实测波形<span data-icon="arrow"></span></a>
+      </section>
+      <details class="fold">
+        <summary>OneNET 上报的内容<span data-icon="chevron"></span></summary>
+        <div class="prose">
+          <p>设备每约 2 秒通过 MQTT 上报心率、血氧、温湿度、光照（illuminance）和五个布尔状态（手指检测、心率有效、血氧有效、温湿度有效、光照有效 lux_valid）。本地后端通过 OneNET 接口读取最新属性，按属性时间戳去重后写入 SQLite，并区分「设备离线 / 接口异常 / 数据过期 / 传感器无效」。</p>
+          <p>未放手指或有效标志为 false 时，页面隐藏心率、血氧的旧值并停止对应提醒。温湿度、光照（BH1750）各自独立判断：lux_valid 为 false 时隐藏光照与昼夜并断开趋势曲线。旧版模拟器的数据带“模拟”标识，不会混入真实历史。</p>
+          <p>控制算法根据光照、温湿度和体征数据计算昼夜状态（is_night）、运行场景（scene_id）、报警等级（alarm_level）和目标温度（target_temp）。</p>
+        </div>
+      </details>
+      <details class="fold">
+        <summary>接线与串口配置<span data-icon="chevron"></span></summary>
+        <div class="prose">
+          <p>MAX30102 使用 I²C1 的 PB6、PB7。DHT20 与 BH1750 共用 I²C2 的 PB10（SCL）、PB11（SDA），I2C2 只初始化一次；BH1750 地址 0x23，驱动移植自同学 B 的 bh1750.c。</p>
+          <p>USART1 使用 PA9、PA10，USART2 使用 PA2、PA3，固件配置均为 115200 波特。</p>
+        </div>
+      </details>
+      <details class="fold">
+        <summary>本机记录与隐私<span data-icon="chevron"></span></summary>
+        <div class="prose">
+          <p>本页只显示后端读取到的设备信息，网页没有设备密钥或 AccessKey 输入框，密钥仅保存在本机 <code>onenet_config.json</code>。真实采样与状态变化保存在本机 SQLite 中，默认返回最近 300 条，需要长期保存时在记录页按日期导出。本地预览数据只在浏览器内存中生成。</p>
+          <p>血氧对照数据由你手动录入，保存在当前浏览器的本地存储中。更换访问地址或清除浏览器数据可能导致记录不可见，请先导出备份。</p>
+        </div>
+      </details>
+    </div>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>今日 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  <link rel="preload" href="assets/pulse.webp" as="image">
+  <link rel="stylesheet" href="journal.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="plot.js"></script>
+  <script defer src="index.js"></script>
+</head>
+<body data-view="index">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<section class="cover" aria-labelledby="greeting">
+      <div class="scene" aria-hidden="true"><img class="hero-img" src="assets/pulse.webp" width="1280" height="720" alt="" fetchpriority="high"></div>
+      <div class="wrap intro">
+        <p class="dayline"><time id="dateToday"></time><span id="weekday"></span></p>
+        <h1 class="hello"><span id="greeting">你好</span><span id="sky" aria-hidden="true"></span></h1>
+        <div class="vitals">
+          <a data-route="trends" data-params="metric=hr" class="reading">
+            <span class="metric-title"><span class="pulse-icon" data-icon="heart"></span>心率</span>
+            <span class="number"><span id="hrVal">—</span><small>bpm</small></span>
+            <span class="metric-hint" id="hrHint" role="status"></span>
+          </a>
+          <a data-route="trends" data-params="metric=spo2" class="reading">
+            <span class="metric-title"><span class="oxy-icon" data-icon="drop"></span>血氧饱和度</span>
+            <span class="number"><span id="spo2Val">—</span><small>%</small></span>
+            <span class="metric-hint" id="spo2Hint" role="status"></span>
+          </a>
+        </div>
+        <div class="cover-actions">
+          <a class="solid" data-route="trends" id="coverAction"><span id="actionLabel">查看趋势</span><span data-icon="arrow"></span></a>
+          <div class="stamp"><span id="stampLabel">最近更新</span><time id="stampTime">—</time></div>
+        </div>
+      </div>
+    </section>
+    <div class="wrap below">
+      <section class="pulse-story">
+        <div class="head-row">
+          <h2 id="curveTitle">心率变化</h2>
+          <div class="switch" role="group" aria-label="切换曲线">
+            <button data-curve="hr" aria-pressed="true">心率</button>
+            <button data-curve="spo2" aria-pressed="false">血氧</button>
+          </div>
+        </div>
+        <p id="homeRange" class="note"></p>
+        <div class="plot home-plot" id="littlePlot"></div>
+        <div class="home-axis-options">
+          <p class="note chart-legend" id="homeLegend" hidden><span class="actual-key">有效实测</span><span class="held-key">短时保持</span></p>
+          <button class="textlink" id="homeAxis" type="button" aria-pressed="false">查看真实时间轴</button>
+        </div>
+      </section>
+      <section class="room">
+        <div class="head-row"><h2>室内环境</h2><a class="roundlink" aria-label="查看室内环境趋势" data-route="trends" data-params="metric=temp" data-icon="diagonal"></a></div>
+        <p class="note" id="envDate"></p>
+        <div class="climate">
+          <div class="env-metric">
+            <div class="temp"><span data-icon="thermo"></span><span id="tempVal">—</span><small>°C</small></div>
+            <p id="tempHint" class="env-hint note"></p>
+          </div>
+          <div class="env-metric">
+            <div class="air"><span data-icon="humid"></span>湿度 <span id="humiVal">—</span><span>%</span></div>
+            <p id="humiHint" class="env-hint note"></p>
+          </div>
+          <div class="env-metric">
+            <div class="air"><span id="ambientIcon" data-icon="sun"></span><span id="dayState">光照</span><span id="lightVal">—</span><span>lx</span></div>
+            <p id="lightHint" class="env-hint note"></p>
+          </div>
+          <div class="bough" aria-hidden="true"></div>
+        </div>
+        <p id="crcNotice" class="note warn" hidden>温湿度校验失败，已隐藏本次读数。</p>
+      </section>
+    </div>
+    <section class="wrap control" aria-labelledby="controlHeading">
+      <div class="head-row">
+        <h2 id="controlHeading">环境感知与控制决策</h2>
+        <span class="control-badge" id="controlLead" role="status">读取中…</span>
+      </div>
+      <div class="control-grid" aria-label="四项控制决策">
+        <article class="control-card" id="ctrlNightCard" data-state="pending">
+          <p class="control-label">昼夜状态</p>
+          <p class="control-value" id="ctrlNightVal">等待上报</p>
+          <p class="control-meta" id="ctrlNightMeta"></p>
+        </article>
+        <article class="control-card" id="ctrlSceneCard" data-state="pending">
+          <p class="control-label">运行场景</p>
+          <p class="control-value" id="ctrlSceneVal">等待上报</p>
+          <p class="control-meta" id="ctrlSceneMeta"></p>
+        </article>
+        <article class="control-card" id="ctrlAlarmCard" data-state="pending">
+          <p class="control-label">报警等级</p>
+          <p class="control-value" id="ctrlAlarmVal">等待上报</p>
+          <p class="control-meta" id="ctrlAlarmMeta"></p>
+        </article>
+        <article class="control-card" id="ctrlTargetCard" data-state="pending">
+          <p class="control-label">目标温度</p>
+          <p class="control-value" id="ctrlTargetVal">等待上报</p>
+          <p class="control-meta" id="ctrlTargetMeta"></p>
+        </article>
+      </div>
+    </section>
+    <section class="wrap excerpt">
+      <div class="head-row"><h2>最近记录</h2><a class="textlink" data-route="records">所有记录<span data-icon="arrow"></span></a></div>
+      <div id="recent"></div>
+    </section>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

@@ -1,0 +1,10 @@
+/build/
+MDK-ARM/MonitorF407/
+MDK-ARM/*.uvguix.*
+*.pyc
+__pycache__/
+
+App/Inc/net_local.h
+build/
+MDK-ARM/MonitorF407/
+*.uvguix.*

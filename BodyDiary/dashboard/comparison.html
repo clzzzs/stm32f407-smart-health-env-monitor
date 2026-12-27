@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf9f5">
+  <meta name="color-scheme" content="light">
+  <title>血氧仪对照 · 身体日记</title>
+  <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+  
+  <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="lab.css">
+  <script defer src="common.js"></script>
+  <script defer src="data.js"></script>
+  <script defer src="comparison.js"></script>
+</head>
+<body data-view="comparison">
+  <a class="skip" href="#main">跳到正文</a>
+  <header class="mast" id="mast"></header>
+  <main id="main" tabindex="-1">
+    <noscript>请在浏览器中开启 JavaScript，以查看采样和交互图表。</noscript>
+<div class="wrap inner compare">
+      <div class="page-top">
+        <h1>血氧仪对照</h1>
+        <button class="secondary" id="exportCompare"><span data-icon="download"></span><span id="exportCompareLabel">导出误差表</span></button>
+      </div>
+      <div class="study">
+        <section>
+          <h2>配对进度</h2>
+          <p class="progressNum"><b id="completed">0</b><span>/ 20 组</span></p>
+          <div id="progressMarks" aria-hidden="true"></div>
+          <p id="pairState"></p>
+          <p class="note" id="saveState" role="status"></p>
+        </section>
+        <form id="pairForm" novalidate>
+          <h2 id="entryHeading">录入第 1 组</h2>
+          <div class="pair-fields">
+            <label>本机血氧 <span><input id="unitReading" type="text" inputmode="decimal" maxlength="5" placeholder="读数" required autocomplete="off" aria-describedby="pairError">%</span></label>
+            <label>参考血氧仪 <span><input id="refReading" type="text" inputmode="decimal" maxlength="5" placeholder="读数" required autocomplete="off" aria-describedby="pairError">%</span></label>
+          </div>
+          <label class="memo">测量备注（选填）<input type="text" id="comment" placeholder="如左手食指、静息、时间" maxlength="80" autocomplete="off"></label>
+          <p id="pairError" class="warn" role="alert"></p>
+          <div class="pair-actions"><button type="submit" class="solid" id="commit">保存这一组<span data-icon="check"></span></button><button class="textlink" id="discardEdit" type="button" hidden>取消编辑</button></div>
+        </form>
+      </div>
+      <div class="result-area" id="resultArea" hidden>
+        <div class="head-row graph-tools">
+          <h2 id="resultTitle">已录入数据</h2>
+          <div class="stats" id="resultStats"></div>
+        </div>
+        <p class="note">单组差值为本机减参考值，单位均为百分点。虚线对应零误差。</p>
+        <div id="scatter" role="img" aria-label="各组有符号误差散点图"></div>
+      </div>
+      <section class="pair-table">
+        <div class="head-row"><h2>对照明细</h2><button id="allRows" class="textlink">查看全部 20 组</button></div>
+        <div id="noPairs"><p>等待第一组配对读数</p><p class="note">请在相近时刻记录两台仪器的稳定读数。本地预览读数不会自动填入。</p></div>
+        <div id="tableWrap" hidden>
+          <table>
+            <caption class="sr">本机与参考血氧仪数据，差值和绝对误差以百分点表示</caption>
+            <thead><tr><th scope="col">组别</th><th scope="col">本机</th><th scope="col">参考</th><th scope="col">差值</th><th scope="col">绝对误差</th><th scope="col" class="sr">操作</th></tr></thead>
+            <tbody id="pairRows"></tbody>
+          </table>
+        </div>
+      </section>
+      <details class="fold"><summary>怎么做完 20 组对照<span data-icon="chevron"></span></summary>
+        <div class="prose">
+          <p>确认佩戴和接触稳定，在同一次观察里记录本机与参考血氧仪的读数，保留采样条件。仅录入有效且能对应到同一时段的成对数据。</p>
+          <p>读数中断或手指移动时重新测量。不要重复录入同一对数据来凑组数。可用备注区分轮次和条件，避免写入个人身份信息。</p>
+          <p>误差均以百分点计。平均绝对误差是各组绝对差的算术平均，最大绝对误差是其中最大的一项。</p>
+        </div>
+      </details>
+      <details class="fold"><summary>备份与恢复<span data-icon="chevron"></span></summary>
+        <div class="prose">
+          <p>本页只保存你录入的内容，不从实时读数或波形存档补齐。草稿保存在当前浏览器。导出的 CSV 包含 20 个组号，未测组留空。</p>
+          <p>恢复时选择本页导出的 CSV。系统会先核对组号和读数，再请你确认，原有内容会被替换。表格中的统计量将根据两列读数重新计算。</p>
+          <input type="file" id="restoreFile" accept=".csv,text/csv" hidden>
+          <button class="secondary" id="chooseFile">选择 CSV 备份</button>
+          <p class="note" role="status" id="restoreMsg"></p>
+        </div>
+      </details>
+      <dialog id="ask"><h2 id="askTitle"></h2><p id="askText"></p><form method="dialog"><button class="secondary" value="cancel" autofocus>取消</button><button class="solid" value="yes" id="yes">确定</button></form></dialog>
+    </div>
+  </main>
+  <footer id="foot" class="foot wrap"></footer>
+</body>
+</html>

@@ -1,3 +1,9 @@
+/**
+ * @file    oled.c
+ * @brief   0.96 寸 OLED（SSD1306, I2C2 地址 0x3C）无闪烁行缓存驱动
+ *          采用整行 16 列对比缓存（未变化行跳过总线传输）与 32 字节分块突发页写，
+ *          降低 RTOS 抢占导致 I2C 超时的风险，并提供错误状态标志配合 9 脉冲总线恢复。
+ */
 #include "oled.h"
 #include "app.h"
 #include "oled_font.h"  /* 复用你实验 3 的 8x16 ASCII 点阵字库 OLED_F8x16 */
@@ -9,34 +15,58 @@
  *   - s_row_buf   : 整行上半部/下半部各 1 次突发写 128B, 替代原先 16 次单字写, 快 8 倍! */
 static char    s_line_cache[OLED_LINE_MAX][OLED_COL_MAX + 1U];
 static uint8_t s_row_buf[128];
+static uint8_t s_oled_err = 0U;
 
-/* ---------------------------------------------------------------------
- * 一、硬件 I2C2 底层发送函数 (彻底替代实验 3 的软件模拟 I2C!)
- *    原理: 使用 HAL_I2C_Mem_Write, STM32 硬件会自动发出:
- *          [START] -> [0x78地址] -> [0x00命令 或 0x40数据] -> [连续 N 字节] -> [STOP]
- *          一口气连续发 8 字节/128 字节, 比逐字节发快 3 倍且绝不跟 BH1750 抢引脚!
- * --------------------------------------------------------------------- */
-
-/* 发送 1 字节 SSD1306 配置命令 */
-static void oled_write_cmd(uint8_t cmd)
+/* 查询 OLED 最近一次 I2C2 传输是否出现异常（供 display_task 触发总线恢复） */
+uint8_t OLED_HasError(void)
 {
-    HAL_I2C_Mem_Write(&hi2c2, OLED_I2C_ADDR, OLED_CTRL_CMD,
-                      I2C_MEMADD_SIZE_8BIT, &cmd, 1, 20);
+    return s_oled_err;
 }
 
-/* 连续突发写入 len 字节显存数据 (用来一次刷完半个字 8 字节, 或一整页 128 字节) */
-static void oled_write_data_buf(uint8_t *buf, uint16_t len)
+/* 清空四行软件缓存，强制下一轮全行重写 */
+void OLED_ResetCache(void)
 {
-    HAL_I2C_Mem_Write(&hi2c2, OLED_I2C_ADDR, OLED_CTRL_DATA,
-                      I2C_MEMADD_SIZE_8BIT, buf, len, 50);
+    memset(s_line_cache, 0x00, sizeof(s_line_cache));
+}
+
+/* 发送 1 字节 SSD1306 配置命令 (1=成功, 0=失败并置错误标志) */
+static uint8_t oled_write_cmd(uint8_t cmd)
+{
+    if (HAL_I2C_Mem_Write(&hi2c2, OLED_I2C_ADDR, OLED_CTRL_CMD,
+                          I2C_MEMADD_SIZE_8BIT, &cmd, 1, 50) != HAL_OK)
+    {
+        s_oled_err = 1U;
+        return 0U;
+    }
+    return 1U;
+}
+
+/* 分块突发写入显存数据 (每块 <= 32B, 降低 RTOS 抢占导致超时的概率) */
+static uint8_t oled_write_data_buf(uint8_t *buf, uint16_t len)
+{
+    uint16_t off = 0U;
+    while (off < len)
+    {
+        uint16_t rem   = (uint16_t)(len - off);
+        uint16_t chunk = (rem > 32U) ? 32U : rem;
+        if (HAL_I2C_Mem_Write(&hi2c2, OLED_I2C_ADDR, OLED_CTRL_DATA,
+                              I2C_MEMADD_SIZE_8BIT, buf + off, chunk, 60) != HAL_OK)
+        {
+            s_oled_err = 1U;
+            return 0U;
+        }
+        off = (uint16_t)(off + chunk);
+    }
+    return 1U;
 }
 
 /* 设置显存写入光标位置: page = 0~7 (每页高 8 像素), col = 0~127 (横向像素列) */
-static void oled_set_cursor(uint8_t page, uint8_t col)
+static uint8_t oled_set_cursor(uint8_t page, uint8_t col)
 {
-    oled_write_cmd((uint8_t)(0xB0U | page));                /* 设置页地址 (0~7) */
-    oled_write_cmd((uint8_t)(0x10U | ((col & 0xF0U) >> 4)));/* 列地址高 4 位 */
-    oled_write_cmd((uint8_t)(0x00U | (col & 0x0FU)));       /* 列地址低 4 位 */
+    if (!oled_write_cmd((uint8_t)(0xB0U | page)))                 return 0U;
+    if (!oled_write_cmd((uint8_t)(0x10U | ((col & 0xF0U) >> 4)))) return 0U;
+    if (!oled_write_cmd((uint8_t)(0x00U | (col & 0x0FU))))        return 0U;
+    return 1U;
 }
 
 /* ---------------------------------------------------------------------
@@ -47,8 +77,12 @@ void OLED_Init(void)
 {
     /* 上电稍等 100ms 让 OLED 内部升压电路稳定 */
     /* The display task waits 750 ms before initialization. */
+    s_oled_err = 0U;
 
     oled_write_cmd(0xAE);   /* 关闭显示 */
+    oled_write_cmd(0x2E);   /* 关闭硬件滚动 (防通信错位后画面持续滚屏/花屏) */
+    oled_write_cmd(0x20);   /* 设置内存寻址模式 */
+    oled_write_cmd(0x02);   /* 强制切回页寻址模式 (Page Addressing Mode) */
     oled_write_cmd(0xD5);   /* 设置显示时钟分频比 / 振荡器频率 */
     oled_write_cmd(0x80);
     oled_write_cmd(0xA8);   /* 设置多路复用率 = 64 */
@@ -183,9 +217,8 @@ void OLED_ShowLine16(uint8_t line, const char *str)
     {
         return;
     }
-    memcpy(s_line_cache[line - 1U], padded, OLED_COL_MAX + 1U);
 
-    /* 1. 一次突发写满上半页 128 字节 (16 个字符的上半部 8x8 点阵) */
+    /* 1. 分块写满上半页 128 字节 (16 个字符的上半部 8x8 点阵) */
     for (col = 0U; col < OLED_COL_MAX; col++)
     {
         idx = (uint8_t)(padded[col] - ' ');
@@ -194,10 +227,14 @@ void OLED_ShowLine16(uint8_t line, const char *str)
             s_row_buf[col * 8U + i] = OLED_F8x16[idx][i];
         }
     }
-    oled_set_cursor((uint8_t)((line - 1U) * 2U), 0U);
-    oled_write_data_buf(s_row_buf, 128U);
+    if (!oled_set_cursor((uint8_t)((line - 1U) * 2U), 0U) ||
+        !oled_write_data_buf(s_row_buf, 128U))
+    {
+        s_line_cache[line - 1U][0] = '\0';
+        return;
+    }
 
-    /* 2. 一次突发写满下半页 128 字节 (16 个字符的下半部 8x8 点阵) */
+    /* 2. 分块写满下半页 128 字节 (16 个字符的下半部 8x8 点阵) */
     for (col = 0U; col < OLED_COL_MAX; col++)
     {
         idx = (uint8_t)(padded[col] - ' ');
@@ -206,6 +243,13 @@ void OLED_ShowLine16(uint8_t line, const char *str)
             s_row_buf[col * 8U + i] = OLED_F8x16[idx][i + 8U];
         }
     }
-    oled_set_cursor((uint8_t)((line - 1U) * 2U + 1U), 0U);
-    oled_write_data_buf(s_row_buf, 128U);
+    if (!oled_set_cursor((uint8_t)((line - 1U) * 2U + 1U), 0U) ||
+        !oled_write_data_buf(s_row_buf, 128U))
+    {
+        s_line_cache[line - 1U][0] = '\0';
+        return;
+    }
+
+    /* 只有上下两页均写入成功, 才更新缓存, 避免失败后永久不刷新! */
+    memcpy(s_line_cache[line - 1U], padded, OLED_COL_MAX + 1U);
 }

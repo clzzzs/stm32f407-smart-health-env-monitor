@@ -21,7 +21,53 @@
 #include "i2c.h"
 
 /* USER CODE BEGIN 0 */
+static volatile uint8_t s_i2c2_recovering = 0U;
 
+static void i2c2_bit_delay(void)
+{
+  /* ~10 us busy wait at 168 MHz (works before HAL/RTOS ticks start) */
+  volatile uint32_t cnt = 420U;
+  while (cnt-- > 0U)
+  {
+    __NOP();
+  }
+}
+
+static void i2c2_release_lines(void)
+{
+  GPIO_InitTypeDef g = {0};
+  uint8_t i;
+
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+  g.Pin   = GPIO_PIN_10 | GPIO_PIN_11;
+  g.Mode  = GPIO_MODE_OUTPUT_OD;
+  g.Pull  = GPIO_NOPULL;
+  g.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10 | GPIO_PIN_11, GPIO_PIN_SET);
+  HAL_GPIO_Init(GPIOB, &g);
+  i2c2_bit_delay();
+
+  /* Toggle SCL at least 9 clocks (up to 16 if SDA is still held low) */
+  for (i = 0U; i < 16U; i++)
+  {
+    if (i >= 9U && HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_11) == GPIO_PIN_SET)
+    {
+      break;
+    }
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+    i2c2_bit_delay();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+    i2c2_bit_delay();
+  }
+
+  /* Emit clean STOP condition: SDA low -> SCL high -> SDA high */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_RESET);
+  i2c2_bit_delay();
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+  i2c2_bit_delay();
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_11, GPIO_PIN_SET);
+  i2c2_bit_delay();
+}
 /* USER CODE END 0 */
 
 I2C_HandleTypeDef hi2c1;
@@ -61,7 +107,10 @@ void MX_I2C2_Init(void)
 {
 
   /* USER CODE BEGIN I2C2_Init 0 */
-
+  if (s_i2c2_recovering == 0U)
+  {
+    i2c2_release_lines();
+  }
   /* USER CODE END I2C2_Init 0 */
 
   /* USER CODE BEGIN I2C2_Init 1 */
@@ -186,5 +235,12 @@ void HAL_I2C_MspDeInit(I2C_HandleTypeDef* i2cHandle)
 }
 
 /* USER CODE BEGIN 1 */
-
+void I2C2_RecoverBus(void)
+{
+  s_i2c2_recovering = 1U;
+  (void)HAL_I2C_DeInit(&hi2c2);
+  i2c2_release_lines();
+  MX_I2C2_Init();
+  s_i2c2_recovering = 0U;
+}
 /* USER CODE END 1 */

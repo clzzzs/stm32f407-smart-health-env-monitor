@@ -239,6 +239,7 @@ void Storage_Init(SysConfig_t *cfg)
             }
         }
     }
+    /* 由最新写指针回退已保存条数，恢复断电前最老记录对应的环形读游标（模总容量回绕） */
     cursor=(s_log_write_idx+STORAGE_LOG_TOTAL_CAP-s_log_total)%STORAGE_LOG_TOTAL_CAP;
 }
 
@@ -263,7 +264,7 @@ void Storage_AppendLog(LogRecord_t *rec)
         if (!recycle_sector(sec_addr)) return;
     }
 
-    /* 自动补全序号、魔数、校验和、未上传标记 0xFF */
+    /* 写入前先读回目标 32 字节区域，确认 Flash 在线且目标槽位全部处于擦除态 0xFF */
     LogRecord_t check;
     unsigned j;
     W25Q64_ReadData(rec_addr,(uint8_t*)&check,sizeof(check));
@@ -272,7 +273,7 @@ void Storage_AppendLog(LogRecord_t *rec)
     s_log_last_seq++;
     rec->seq      = s_log_last_seq;
     rec->magic    = MAGIC_LOG_RECORD;
-    /* extension bytes assigned by the integration layer */
+    /* 扩展字节 reserved[0..7] 由集成层填写（含状态位、场景号、目标温度及 0xA3 版本标记） */
     rec->checksum = calc_sum16((uint8_t *)rec, 28);
     rec->uploaded = 0xFFU;      /* 初始为 0xFF, 代表尚未上传云端 */
     rec->pad      = 0xFFU;
@@ -281,7 +282,7 @@ void Storage_AppendLog(LogRecord_t *rec)
     W25Q64_WriteData(rec_addr, (uint8_t *)rec, sizeof(LogRecord_t));
 		
 
-    /* 更新统计量与环形写指针 */
+    /* 写后立即回读校验：魔数、累加和及全部字节一致才推进环形写指针与计数，否则回滚序号 */
     W25Q64_ReadData(rec_addr,(uint8_t*)&check,sizeof(check));
     if(!is_valid_log(&check) || memcmp(&check,rec,sizeof(check))){rec->seq=0;--s_log_last_seq;return;}
     s_log_write_idx = (s_log_write_idx + 1U) % STORAGE_LOG_TOTAL_CAP;
@@ -289,46 +290,65 @@ void Storage_AppendLog(LogRecord_t *rec)
     s_log_unuploaded++;
 }
 
-/* 断网续传补传: 找出所有 uploaded==0xFF 的记录, 原地改写成 0x00 (不擦除扇区!) */
-/* One storage task owns ring indices. An acknowledged sequence must match
- * the outstanding record even after wrap. Legacy records stay local. */
+/* ---------------------------------------------------------------------
+ * 五、断网缓存查询、原地 0xFF->0x00 补传确认与扇区回收
+ *     由单一存储任务独占维护环形索引；仅补传带 0xA3 新格式标记的记录，
+ *     并在收到 MQTT PUBACK 与平台 code 200 双确认后才执行原地写零。
+ * --------------------------------------------------------------------- */
 
+/* 环形逻辑下标 pos (0 ~ STORAGE_LOG_TOTAL_CAP-1) 换算为 Flash 物理字节地址 */
 static uint32_t log_addr(uint32_t pos)
 {
     return sector_to_addr(STORAGE_LOG_START_SEC) + pos * sizeof(LogRecord_t);
 }
+
+/* 读取指定逻辑槽位并校验记录完整性（返回 1=有效，0=空白或损坏） */
 static int read_pos(uint32_t pos, LogRecord_t *r)
 {
     W25Q64_ReadData(log_addr(pos),(uint8_t*)r,sizeof(*r));
     return is_valid_log(r);
 }
+
+/* 查询当前有效日志总条数 */
 uint32_t Storage_GetLogTotal(void){return s_log_total;}
+
+/* 查询当前尚未收到云端确认的待补传日志条数 */
 uint32_t Storage_GetLogUnuploaded(void){return s_log_unuploaded;}
+
+/* 按“从最老到最新”的逻辑顺序读取第 idx 条日志（供 DUMP 导出 CSV 使用） */
 int Storage_At(uint32_t idx, LogRecord_t *out)
 {
     return idx<s_log_total && read_pos((s_log_write_idx+STORAGE_LOG_TOTAL_CAP-s_log_total+idx)%STORAGE_LOG_TOTAL_CAP,out);
 }
+
+/* 从当前读游标开始查找下一条待补传的新版记录（单次最多探测 128 条避免阻塞任务） */
 int Storage_Peek(LogRecord_t *out)
 {
     unsigned i;
     if(!s_log_unuploaded)return 0;
     for(i=0;i<128;i++){
+        /* uploaded==0xFF 表示未上传，reserved[7]==0xA3 表示新版带有效标志记录 */
         if(read_pos(cursor,out)&&out->uploaded==0xff&&out->reserved[7]==0xa3)return 1;
         cursor=(cursor+1)%STORAGE_LOG_TOTAL_CAP;
     }
     return 0;
 }
+
+/* 云端确认回调：核对序号匹配后，原地向偏移 30 字节写入 0x00（免擦除 4 KB 扇区） */
 void Storage_Ack(uint32_t seq)
 {
     LogRecord_t r;
     uint8_t ok=0;
     if(!read_pos(cursor,&r)||r.seq!=seq||r.uploaded!=0xff)return;
     W25Q64_WriteData(log_addr(cursor)+30,&ok,1);
+    /* 回读确认偏移 30 字节已成功翻转为 0x00，再推进游标并递减待传计数 */
     if(read_pos(cursor,&r)&&r.uploaded==0){
         cursor=(cursor+1)%STORAGE_LOG_TOTAL_CAP;
         if(s_log_unuploaded)s_log_unuploaded--;
     }
 }
+
+/* 4 KB 日志扇区回收：统计待覆盖扇区中的有效/待传条数，检查全空白或整扇区擦除并扣减统计 */
 static int recycle_sector(uint32_t addr)
 {
     LogRecord_t r;
@@ -339,6 +359,7 @@ static int recycle_sector(uint32_t addr)
             ++valid;
             if(r.uploaded==0xff && r.reserved[7]==0xa3)++pending;
         }else{
+            /* 若非有效记录区域含有非 0xFF 残缺字节，则中止回收防止误覆盖未知数据 */
             for(j=0;j<sizeof(r);j++)if(((uint8_t*)&r)[j]!=0xff)return 0;
         }
     }

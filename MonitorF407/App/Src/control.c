@@ -1,3 +1,10 @@
+/**
+ * @file    control.c
+ * @brief   六场景闭环控温决策大脑与红外双引擎分发模块
+ *          按“S6人工接管 > S5未佩戴 > S4体征危急锁冷 > S3闷热预警 > S2夜间 > S1日间”优先级仲裁，
+ *          叠加不对称迟滞死区（+0.5℃ 制冷 / -1.5℃ 制热）与 60 s 达标保持防抖，
+ *          驱动分级声光报警、异步红外发码及关键事件日志写入。
+ */
 #include "hub.h"
 #include "buzzer_led.h"
 #include "ir_tx.h"
@@ -14,8 +21,10 @@ static uint16_t s_ir_buf[IR_MAX_PULSES];
 
 /* ---------------------------------------------------------------------
  * 内部函数 1: 红外双引擎分发器
- *   - 如果 use_learned==1 且 W25Q64 对应槽位(1=制冷, 2=制热, 3=关机)有数据 -> 1:1 回放自学习码
- *   - 否则 -> 自动调用标准格力(279脉冲双子帧) 或 美的(R05D) 协议动态发送精确温度!
+ *   - 若品牌处于 LRN1/LRN2 或启用自学习优先 -> 读取对应 W25Q64 槽位 1:1 回放
+ *     （LRN1/LRN2 槽位为空时执行防串台保护，绝不回退发送格力码）
+ *   - 否则 -> 调用标准格力（279 脉冲双子帧）或美的（R05D）协议按目标温度动态发码
+ *   - 全程经 IR_Tx_Begin() / IR_Tx_Commit() 提交至 TIM3 中断异步输出
  * --------------------------------------------------------------------- */
 static void send_ac_command(SysConfig_t *cfg, uint8_t ac_action, uint8_t target_temp)
 {
@@ -92,7 +101,7 @@ static void send_ac_command(SysConfig_t *cfg, uint8_t ac_action, uint8_t target_
 }
 
 /* ---------------------------------------------------------------------
- * 内部函数 2: 把关键调温/报警事件自动写入 W25Q64 环形日志区
+ * 内部函数说明: 关键调温与危急报警事件通过 Hub_Event() 通知存储任务写入 W25Q64
  * --------------------------------------------------------------------- */
 void Control_Init(void)
 {
@@ -261,7 +270,10 @@ void Control_Step(SysConfig_t *cfg, EnvInput_t *env, VitalsInput_t *vitals)
     }
 
     /* ==================== 第 3 步: 驱动声光报警 & 串口打印决策面板 ==================== */
-    BuzzerLed_SetAlarm(g_ctrl.alarm_lvl);
+    {
+        int ov = Hub_AlarmOverride();
+        BuzzerLed_SetAlarm((ov >= 0) ? (uint8_t)ov : g_ctrl.alarm_lvl);
+    }
 
     (void)0;
 

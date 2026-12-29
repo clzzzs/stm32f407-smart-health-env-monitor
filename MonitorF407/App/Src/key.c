@@ -1,3 +1,9 @@
+/**
+ * @file    key.c
+ * @brief   四独立按键非阻塞状态机驱动（SW1=MENU, SW2=PLUS, SW3=MINUS, SW4=OK）
+ *          基于 HAL_GetTick() 真实毫秒时间戳：10 ms 周期采样、20 ms 消抖确认、
+ *          800 ms 触发长按事件，并通过 long_fired 标志杜绝长按松手后误触发短按。
+ */
 #include "key.h"
 
 /* 全局按键状态数组 (下标 1~4 分别对应 KEY1~KEY4) */

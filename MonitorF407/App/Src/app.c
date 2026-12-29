@@ -111,16 +111,19 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *h)
 static void publish(PulseSnapshot *p)
 {
     static uint16_t seq;
+    PulseSnapshot lp;
     EnvSnapshot e;
     Frame f;
     xSemaphoreTake(Mutex_SysData,portMAX_DELAY);
     pulse = *p;
+    lp = *p;
     e = environment;
     xSemaphoreGive(Mutex_SysData);
     if ((uint32_t)(HAL_GetTick()-e.timestamp) > 2500u) e.flags = 0;
-    xQueueOverwrite(Queue_Vitals,&p->data);
+    Hub_ApplySim(&lp,&e);
+    xQueueOverwrite(Queue_Vitals,&lp.data);
     if(!vofa_on)return;
-    f.size = (uint16_t)firewater_encode(f.bytes,p,&e,seq++);
+    f.size = (uint16_t)firewater_encode(f.bytes,&lp,&e,seq++);
     if (!f.size || xQueueSend(frames,&f,0) != pdPASS) ++monitor_diag.frames_dropped;
 }
 
@@ -176,7 +179,7 @@ void monitor_vitals(void)
 /* No night/day decision until a local time is explicitly set after reset. */
 static bool clock_hour(uint8_t *hour)
 {
-    static char line[20];
+    static char line[48];
     static unsigned len;
     static bool valid, overflow;
     uint8_t c, hms[3];
@@ -185,6 +188,7 @@ static bool clock_hour(uint8_t *hour)
     if (huart1.RxState == HAL_UART_STATE_READY) (void)HAL_UART_Receive_IT(&huart1,&rx,1);
     while (xQueueReceive(rx_bytes,&c,0) == pdPASS) {
         if (c == '\r' || c == '\n') {
+            while (len && (line[len-1] == ' ' || line[len-1] == '\t')) --len;
             line[len] = 0;
             if (!overflow && parse_time(line,hms)) {
                 t.Hours = hms[0]; t.Minutes = hms[1]; t.Seconds = hms[2];

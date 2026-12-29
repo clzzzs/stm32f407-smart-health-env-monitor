@@ -106,17 +106,18 @@ void BuzzerLed_SetLearnMode(uint8_t on)
     s_learn_mode = (on != 0U) ? 1U : 0U;
 }
 
-/* 4. 短响 60ms 4kHz 压电谐振点确认音 (清脆响亮) */
-static uint32_t beep_until;
+/* 4. 短响 60ms 4kHz 压电谐振点确认音 (清脆响亮, 非阻塞定时关闭) */
+static uint32_t beep_until;   /* 按键提示音截止时间戳（ms，0 表示当前无单次提示音） */
 void BuzzerLed_BeepOnce(void)
 {
     if(s_alarm_level==0){ buzzer_tone(4000U); beep_until=HAL_GetTick()+60U; }
 }
 
-/* 5. 非阻塞状态机刷新函数 (在 loop() 中高频调用) */
+/* 5. 非阻塞状态机刷新函数 (在 control_task 10ms 周期中调用) */
 void BuzzerLed_Tick(void)
 {
     uint32_t now = HAL_GetTick();
+    /* 采用有符号差值比较处理 32 位 HAL_GetTick() 回绕，到点静音提示音 */
     if(beep_until && (int32_t)(now-beep_until)>=0){beep_until=0; if(!s_alarm_level)buzzer_tone(0);}
 
     /* -------- 任务 A: 分级声光报警节拍机 -------- */

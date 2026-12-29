@@ -1,3 +1,9 @@
+/**
+ * @file    ui_oled.c
+ * @brief   OLED 四界面本地交互状态机（主监护 / 空调遥控 / 系统设置 / 红外学习弹窗）
+ *          与四按键配合实现页面切换、基准温度掉电保存、4 档品牌切换、
+ *          连续调温 500 ms 停手防抖合并发码以及槽位有效状态位图提示。
+ */
 #include "ui_oled.h"
 #include "oled.h"
 #include "key.h"
@@ -463,6 +469,7 @@ void UI_RefreshSlotCache(void)
     s_dirty     = 1U;
 }
 
+/* UI 周期刷新入口（在 control_task 每 10 ms 调用一次，完全非阻塞） */
 void UI_Tick(SysConfig_t *cfg, EnvInput_t *env, VitalsInput_t *vitals)
 {
     uint32_t now = HAL_GetTick();

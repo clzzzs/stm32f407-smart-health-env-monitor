@@ -1,16 +1,26 @@
+/**
+ * @file    ir_tx.c
+ * @brief   38 kHz 红外双引擎异步发射驱动（TIM1_CH1 载波 + TIM3 中断包络调度）
+ *          1. TIM1_CH1（PA8, 168 MHz）产生 38 kHz、约 33% 占空比载波；
+ *          2. TIM3（84 MHz / 84 = 1 MHz）以中断方式逐段输出脉宽包络，
+ *             避免微秒级忙等被 FreeRTOS 任务抢占而导致波形失真；
+ *          3. 支持格力 279 脉冲双子帧协议、美的 R05D 格雷码协议与原始脉宽回放。
+ */
 #include "ir_tx.h"
 #include "hub.h"
 #include "tim.h"    /* 引入 CubeMX 生成的定时器句柄: htim1 和 htim3 */
 
 /* =====================================================================
- * 一、底层载波与微秒延时函数 (第 7 步已验证, 保持不变)
+ * 一、底层载波与 TIM3 中断异步包络队列
  * ===================================================================== */
 
-/* TIM3 sequences envelopes independently of RTOS tick scheduling. */
+/* 单段脉冲描述符：width 为持续时长（us），duty 为 TIM1_CH1 比较值（0 表示静音） */
 typedef struct { uint16_t width, duty; } Edge;
-static Edge edges[420];
-static volatile uint16_t used, next;
-static volatile uint8_t busy, bad;
+static Edge edges[420];                   /* 单次发射最大支持 420 段脉冲（覆盖格力双子帧 279 段） */
+static volatile uint16_t used, next;      /* used: 已装载段数; next: 下一待输出段下标 */
+static volatile uint8_t busy, bad;        /* busy: 1=正在异步发射; bad: 1=超容或脉宽越界 */
+
+/** @brief 初始化红外发射定时器：载波占空比归零并关闭 TIM3 中断 */
 void IR_Tx_Init(void)
 {
     __HAL_TIM_SET_COMPARE(&htim1,TIM_CHANNEL_1,0);
@@ -18,18 +28,36 @@ void IR_Tx_Init(void)
     __HAL_TIM_DISABLE_IT(&htim3,TIM_IT_UPDATE);
     __HAL_TIM_DISABLE(&htim3);
 }
+
+/** @brief 查询当前是否正在异步发射红外帧 */
 uint8_t IR_Tx_Busy(void){ return busy; }
+
+/** @brief 清空发射队列，准备装载新一帧脉冲序列 */
 void IR_Tx_Begin(void){ if (!busy) {used=next=0; bad=0;} }
+
+/** @brief 向包络队列追加一段定时脉宽（单位：us） */
 static void append(uint32_t us,uint16_t duty)
 {
     if (busy || !us) return;
+    /* 超过队列上限或超出 16 位定时器计数上限（65535 us）则置异常标志 */
     if (used>=420 || us>65535) {bad=1;return;}
     edges[used].width=(uint16_t)us;
     edges[used++].duty=duty;
 }
+
+/** @brief 追加一段 38 kHz 载波点亮脉冲（Mark） */
 void IR_Tx_Mark(uint32_t us){append(us,IR_PWM_DUTY_ON);}
+
+/** @brief 追加一段无载波静音间隔（Space） */
 void IR_Tx_Space(uint32_t us){append(us,0);}
+
+/** @brief 兼容旧接口的微秒间隔封装，统一映射为异步静音段 */
 void IR_Tx_DelayUs(uint32_t us){IR_Tx_Space(us);}
+
+/**
+ * @brief  TIM3 更新中断回调处理：逐段切换载波占空比与下一段自动重载值
+ *         全部脉冲发完后自动停止 TIM3 并关断 TIM1_CH1 载波。
+ */
 void IR_Tx_TickISR(void)
 {
     if (!busy) return;
@@ -44,6 +72,11 @@ void IR_Tx_TickISR(void)
     __HAL_TIM_SET_AUTORELOAD(&htim3,edges[next].width-1);
     next++;
 }
+
+/**
+ * @brief  启动已装载脉冲序列的异步发射
+ *         先输出第 0 段，再清标志并使能 TIM3 更新中断，后续脉冲全程由硬件中断接管。
+ */
 void IR_Tx_Commit(void)
 {
     if(!used || bad || busy)return;

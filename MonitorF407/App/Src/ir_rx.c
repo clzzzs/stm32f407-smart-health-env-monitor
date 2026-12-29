@@ -72,6 +72,7 @@ uint16_t IR_Rx_GetFrame(uint16_t out_buf[], uint16_t max_len)
 
         if ((i % 2U) == 0U)
         {
+            /* 偶数项为 Mark（载波低电平）：近距 AGC 展宽约 200 us，减去补偿值还原真实脉宽 */
             if (w > (IR_RX_STRETCH_COMP_US + 200U))
             {
                 w -= IR_RX_STRETCH_COMP_US;
@@ -79,6 +80,7 @@ uint16_t IR_Rx_GetFrame(uint16_t out_buf[], uint16_t max_len)
         }
         else
         {
+            /* 奇数项为 Space（静音高电平）：短间隔被压窄约 200 us，加回补偿值；长帧间隔保持不变 */
             if (w < 15000U)
             {
                 w += IR_RX_STRETCH_COMP_US;
@@ -102,6 +104,7 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
 
     if (s_capturing == 0U)
     {
+        /* 检测到引导码首个下降沿：清零定时器计数器，切换为等待上升沿以测量 Mark 脉宽 */
         __HAL_TIM_SET_COUNTER(&htim2, 0U);
         s_count      = 0U;
         s_capturing  = 1U;
@@ -110,9 +113,11 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
     }
     else
     {
+        /* 读取本段脉宽（1 tick = 1 us），立即清零计数器准备测量下一段 */
         uint16_t width = (uint16_t)HAL_TIM_ReadCapturedValue(&htim2, TIM_CHANNEL_1);
         __HAL_TIM_SET_COUNTER(&htim2, 0U);
 
+        /* 防数组越界保护：若脉冲数异常超限，丢弃本帧并恢复下降沿空闲检测 */
         if (s_count >= IR_MAX_PULSES) { s_count=0; s_capturing=0; __HAL_TIM_SET_CAPTUREPOLARITY(&htim2,TIM_CHANNEL_1,TIM_INPUTCHANNELPOLARITY_FALLING); return; }
         if (s_count < IR_MAX_PULSES)
         {
@@ -120,6 +125,7 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
             s_count++;
         }
 
+        /* 双边沿交替翻转捕获极性：上升沿 -> 下降沿 -> 上升沿 */
         if (s_expect_ris == 1U)
         {
             s_expect_ris = 0U;
@@ -180,6 +186,7 @@ void IR_Rx_PrintGreeDecode(uint16_t pulses[], uint16_t count)
         return;
     }
 
+    /* 解析格力前半帧 32 位数据 b[0]~b[3]（低位先发，位周期 >1700 us 判为逻辑 1） */
     for (i = 0; i < 32U; i++)
     {
         period = (uint16_t)(pulses[2U + i * 2U] + pulses[3U + i * 2U]);
@@ -189,6 +196,7 @@ void IR_Rx_PrintGreeDecode(uint16_t pulses[], uint16_t count)
         }
     }
 
+    /* 解析前半帧末尾 3 位固定连接标志（原装格力协议为 0b010） */
     for (i = 0; i < 3U; i++)
     {
         period = (uint16_t)(pulses[66U + i * 2U] + pulses[67U + i * 2U]);
@@ -198,6 +206,7 @@ void IR_Rx_PrintGreeDecode(uint16_t pulses[], uint16_t count)
         }
     }
 
+    /* 跳过约 20 ms 长连接码后，解析后半帧 32 位数据 b[4]~b[7]（b[7] 高 4 位为校验和） */
     for (i = 0; i < 32U; i++)
     {
         period = (uint16_t)(pulses[74U + i * 2U] + pulses[75U + i * 2U]);

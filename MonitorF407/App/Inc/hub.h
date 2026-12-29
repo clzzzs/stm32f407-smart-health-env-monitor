@@ -15,6 +15,8 @@ void Console_Line(const char *s);
 void Hub_Init(void);
 void Hub_Event(void);
 int Hub_AutoEnabled(void);
+int Hub_AlarmOverride(void);
+void Hub_ApplySim(PulseSnapshot *p,EnvSnapshot *e);
 void Hub_Command(const char *s);
 void Panel_Clear(void);
 void Panel_Line(uint8_t line,const char *s);

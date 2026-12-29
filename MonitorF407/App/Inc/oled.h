@@ -39,4 +39,8 @@ void OLED_ShowString(uint8_t line, uint8_t col, const char *str);
 /* 整行无闪烁刷新: 自动用空格补齐到刚好 16 字符覆盖旧内容, 绝不残留旧尾巴! */
 void OLED_ShowLine16(uint8_t line, const char *str);
 
+/* 查询上次 I2C2 传输是否出错 (1=出错需恢复重初始化) / 清空行缓存强制重绘 */
+uint8_t OLED_HasError(void);
+void OLED_ResetCache(void);
+
 #endif

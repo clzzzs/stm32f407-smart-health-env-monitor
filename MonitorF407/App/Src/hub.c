@@ -1,3 +1,12 @@
+/**
+ * @file    hub.c
+ * @brief   FreeRTOS 多任务集成中枢：调度控制执行、OLED 显示、W25Q64 存储与云端交互
+ *          本文件创建并协调 4 个核心应用任务：
+ *            - control_task（优先级 27, 栈 1152 字）：10 ms 周期运行按键、6 场景闭环、红外学习与报警状态机；
+ *            - display_task（优先级 17, 栈 768 字） ：保护 I2C2 并发访问，含 9 脉冲总线恢复与热重连；
+ *            - storage_task（优先级 16, 栈 960 字） ：独占管理 W25Q64 环形日志、断网补传与 CSV 导出；
+ *            - Task_Cloud  （优先级 15, 栈 1536 字）：通过 ESP-01S 执行 MQTT 上报与回执确认。
+ */
 #include "hub.h"
 #include "ir_tx.h"
 #include "ir_rx.h"
@@ -18,10 +27,37 @@ static volatile uint32_t board_lease;
 static QueueHandle_t records;
 QueueHandle_t net_out,net_ack;
 static uint16_t pulses[IR_MAX_PULSES];
+static volatile int sim_vitals_en, sim_finger, sim_hr, sim_spo2;
+static volatile int sim_temp_en, sim_temp_c;
+static volatile int alarm_ov = -1;
+static volatile int auto_ir_en = 0;
+static volatile uint8_t req_send_slot = 0;
 
 void Hub_Event(void){event_pending=1;}
-/* This build allows only direct button gestures to send IR. */
-int Hub_AutoEnabled(void){return 0;}
+/* Default 0 (manual buttons only); can be toggled at runtime via AUTOIR ON/OFF. */
+int Hub_AutoEnabled(void){return auto_ir_en;}
+int Hub_AlarmOverride(void){return alarm_ov;}
+void Hub_ApplySim(PulseSnapshot *p, EnvSnapshot *e)
+{
+    int sv, sf, shr, so2, st, stc;
+    uint32_t now = HAL_GetTick();
+    taskENTER_CRITICAL();
+    sv = sim_vitals_en; sf = sim_finger; shr = sim_hr; so2 = sim_spo2;
+    st = sim_temp_en;   stc = sim_temp_c;
+    taskEXIT_CRITICAL();
+    if (p && sv) {
+        p->data.timestamp  = now;
+        p->data.finger_on  = (sf != 0);
+        p->data.heart_rate = (uint16_t)shr;
+        p->data.spo2       = (uint8_t)so2;
+        p->flags = (uint8_t)(STATUS_MAX | ((sf && shr) ? STATUS_HR : 0U) | ((sf && so2) ? STATUS_SPO2 : 0U) | STATUS_SIM);
+    }
+    if (e && st) {
+        e->timestamp        = now;
+        e->data.temperature = (float)stc;
+        e->flags           |= (uint8_t)(STATUS_DHT | STATUS_SIM);
+    }
+}
 void Panel_Clear(void){taskENTER_CRITICAL();memset(panel,0,sizeof(panel));taskEXIT_CRITICAL();}
 void Panel_Line(uint8_t i,const char *s)
 {
@@ -34,19 +70,97 @@ void Panel_Line(uint8_t i,const char *s)
 }
 void Hub_Command(const char *s)
 {
-    char line[110];
-    if(!strcmp(s,"VOFA ON"))vofa_on=1;
-    else if(!strcmp(s,"VOFA OFF"))vofa_on=0;
-    else if(!strcmp(s,"BOARD"))board_lease=HAL_GetTick()+12000;
-    else if(!strcmp(s,"DUMP"))dump=1;
-    else if(!strcmp(s,"STATUS")){
-        snprintf(line,sizeof(line),"flags=%lu oled=%lu flash=%06lX logs=%lu pending=%lu wifi=%lu mqtt=%lu reply=%lu autoIR=0",
+    char u[48], line[110];
+    size_t i = 0;
+    int v1 = 0, v2 = 0, v3 = 0;
+    while (s[i] && i < sizeof(u) - 1U) {
+        char c = s[i];
+        if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+        u[i++] = c;
+    }
+    while (i && (u[i - 1U] == ' ' || u[i - 1U] == '\t')) --i;
+    u[i] = 0;
+
+    if(!strcmp(u,"VOFA ON"))vofa_on=1;
+    else if(!strcmp(u,"VOFA OFF"))vofa_on=0;
+    else if(!strcmp(u,"BOARD"))board_lease=HAL_GetTick()+12000;
+    else if(!strcmp(u,"DUMP"))dump=1;
+    else if(!strcmp(u,"HELP")){
+        Console_Line("CMDS: STATUS | HELP | TIME HH:MM:SS | VOFA ON/OFF | DUMP");
+        Console_Line("SIM <T> <HR> <SpO2> | VITALS <HR> <SpO2> | SIM OFF");
+        Console_Line("ALARM 0/1/2/OFF | AUTOIR ON/OFF | SEND <1-8>");
+    }
+    else if(!strcmp(u,"SIM OFF") || !strcmp(u,"VITALS OFF")){
+        taskENTER_CRITICAL();
+        sim_vitals_en = 0; sim_temp_en = 0;
+        taskEXIT_CRITICAL();
+        Console_Line("SIM OFF (real sensors)");
+    }
+    else if(sscanf(u,"SIM %d %d %d",&v1,&v2,&v3)==3){
+        if (v1 < 0) v1 = 0;
+        if (v1 > 50) v1 = 50;
+        if (v2 < 0) v2 = 0;
+        if (v2 > 220) v2 = 220;
+        if (v3 < 0) v3 = 0;
+        if (v3 > 100) v3 = 100;
+        taskENTER_CRITICAL();
+        sim_temp_en   = 1; sim_temp_c = v1;
+        sim_vitals_en = 1;
+        sim_finger    = (v2 > 0 || v3 > 0) ? 1 : 0;
+        sim_hr        = v2;
+        sim_spo2      = v3;
+        taskEXIT_CRITICAL();
+        snprintf(line,sizeof(line),"SIM ON T=%dC HR=%d SpO2=%d%%",v1,v2,v3);
+        Console_Line(line);
+    }
+    else if(sscanf(u,"VITALS %d %d",&v1,&v2)==2){
+        if (v1 < 0) v1 = 0;
+        if (v1 > 220) v1 = 220;
+        if (v2 < 0) v2 = 0;
+        if (v2 > 100) v2 = 100;
+        taskENTER_CRITICAL();
+        sim_vitals_en = 1;
+        sim_finger    = (v1 > 0 || v2 > 0) ? 1 : 0;
+        sim_hr        = v1;
+        sim_spo2      = v2;
+        taskEXIT_CRITICAL();
+        snprintf(line,sizeof(line),"VITALS SIM HR=%d SpO2=%d%% (real T/RH/Lux)",v1,v2);
+        Console_Line(line);
+    }
+    else if(!strcmp(u,"ALARM OFF") || !strcmp(u,"ALARM 0")){
+        alarm_ov = -1;
+        Console_Line("ALARM AUTO (0)");
+    }
+    else if(!strcmp(u,"ALARM 1") || !strcmp(u,"ALARM 2")){
+        alarm_ov = u[6] - '0';
+        snprintf(line,sizeof(line),"ALARM OVERRIDE=%d",alarm_ov);
+        Console_Line(line);
+    }
+    else if(!strcmp(u,"AUTOIR ON")){
+        auto_ir_en = 1;
+        Console_Line("AUTOIR=1");
+    }
+    else if(!strcmp(u,"AUTOIR OFF")){
+        auto_ir_en = 0;
+        Console_Line("AUTOIR=0");
+    }
+    else if(sscanf(u,"SEND %d",&v1)==1 && v1>=1 && v1<=STORAGE_IR_SLOT_MAX){
+        req_send_slot = (uint8_t)v1;
+        snprintf(line,sizeof(line),"IR SEND SLOT=%d",v1);
+        Console_Line(line);
+    }
+    else if(!strcmp(u,"STATUS")){
+        snprintf(line,sizeof(line),"flags=%lu oled=%lu flash=%06lX logs=%lu pending=%lu wifi=%lu mqtt=%lu reply=%lu autoIR=%d sim=%d",
             (unsigned long)live_diag.flags,(unsigned long)live_diag.oled,(unsigned long)live_diag.jedec,
             (unsigned long)live_diag.logs,(unsigned long)live_diag.backlog,(unsigned long)live_diag.wifi,
-            (unsigned long)live_diag.mqtt,(unsigned long)live_diag.reply);
+            (unsigned long)live_diag.mqtt,(unsigned long)live_diag.reply,auto_ir_en,(sim_vitals_en||sim_temp_en)?1:0);
         Console_Line(line);
     }
 }
+/* ---------------------------------------------------------------------
+ * OLED 显示任务：通过 Mutex_I2C2 与温湿度/光照任务互斥共享 I2C2 总线
+ * 若发生总线异常则调用 9 脉冲恢复并自动重初始化无复位脚的 4 针 SSD1306
+ * --------------------------------------------------------------------- */
 static void display_task(void *arg)
 {
     char lines[4][17];
@@ -56,8 +170,17 @@ static void display_task(void *arg)
     for(;;){
         int ok;
         xSemaphoreTake(Mutex_I2C2,portMAX_DELAY);
-        ok=HAL_I2C_IsDeviceReady(&hi2c2,OLED_I2C_ADDR,2,15)==HAL_OK;
-        if(ok&&!live_diag.oled)OLED_Init();
+        if(OLED_HasError()){
+            I2C2_RecoverBus();
+            live_diag.oled=0;
+        }
+        ok=(HAL_I2C_IsDeviceReady(&hi2c2,OLED_I2C_ADDR,2,20)==HAL_OK);
+        if(!ok){
+            I2C2_RecoverBus();
+            ok=(HAL_I2C_IsDeviceReady(&hi2c2,OLED_I2C_ADDR,2,20)==HAL_OK);
+        }
+        if(ok&&(!live_diag.oled||OLED_HasError()))OLED_Init();
+        ok=(ok&&!OLED_HasError())?1:0;
         live_diag.oled=ok;
         xSemaphoreGive(Mutex_I2C2);
         if(ok){
@@ -66,18 +189,27 @@ static void display_task(void *arg)
                 xSemaphoreTake(Mutex_I2C2,portMAX_DELAY);
                 OLED_ShowLine16(i+1,lines[i]);
                 xSemaphoreGive(Mutex_I2C2);
+                if(OLED_HasError()){
+                    live_diag.oled=0;
+                    break;
+                }
             }
         }
         live_diag.stack_display=uxTaskGetStackHighWaterMark(NULL);
         vTaskDelay(pdMS_TO_TICKS(ok?100:1000));
     }
 }
+/* ---------------------------------------------------------------------
+ * 快照聚合函数：读取体征与环境最新快照，校验超时并合成昼夜双条件判据
+ * 夜间判据：RTC 时钟有效（22:00~07:00）且 BH1750 照度有效且低于 15 lx
+ * --------------------------------------------------------------------- */
 static void snapshot(EnvInput_t *env,VitalsInput_t *v)
 {
     PulseSnapshot p;
     EnvSnapshot e;
     uint32_t now;
     monitor_snapshot(&p,&e);
+    Hub_ApplySim(&p,&e);
     now=HAL_GetTick();
     if(now-p.data.timestamp>500)p.flags=0;
     if(now-e.timestamp>2500)e.flags=0;
@@ -110,10 +242,15 @@ static void save_sample(EnvInput_t *e,VitalsInput_t *v)
     r.reserved[5]=(uint8_t)(g_ctrl.t_set_x10>>8);r.reserved[6]=event_pending;r.reserved[7]=0xa3;
     if(xQueueSend(records,&r,0)!=pdPASS)live_diag.store_error++;
 }
+/* ---------------------------------------------------------------------
+ * 核心控制任务（10 ms 周期）：驱动按键状态机、异步红外槽位回放、
+ * 每 250 ms 执行一次 6 场景闭环决策、维护 OLED UI 与红外自学习回读校验
+ * --------------------------------------------------------------------- */
 static void control_task(void *arg)
 {
     uint32_t last=0,step=0;
     uint8_t slot=0;
+    int last_ov=-1;
     EnvInput_t e={0}; VitalsInput_t v={0};
     (void)arg;
     IR_Tx_Init(); IR_Rx_Pause(); BuzzerLed_Init();
@@ -121,7 +258,28 @@ static void control_task(void *arg)
     Control_Init();Key_Init();UI_Init(&cfg);
     for(;;){
         uint32_t now=HAL_GetTick();
+        int cur_ov=alarm_ov;
         Key_Tick();
+        if(cur_ov!=last_ov){
+            last_ov=cur_ov;
+            BuzzerLed_SetAlarm((cur_ov>=0)?(uint8_t)cur_ov:g_ctrl.alarm_lvl);
+        }
+        if(req_send_slot && !IR_Tx_Busy()){
+            uint8_t s=req_send_slot;
+            req_send_slot=0;
+            if(W25Q64_Ready()){
+                uint16_t cnt=Storage_LoadIrSlot(s,pulses,IR_MAX_PULSES);
+                if(cnt>=20U){
+                    BuzzerLed_BeepOnce();
+                    IR_Rx_Pause();
+                    IR_Tx_Begin();
+                    IR_Tx_SendRaw(pulses,cnt);
+                    IR_Tx_Commit();
+                }else{
+                    Console_Line("IR SLOT EMPTY");
+                }
+            }
+        }
         if(!step||now-step>=250){
             step=now;snapshot(&e,&v);
             Control_Step(&cfg,&e,&v);
@@ -162,6 +320,10 @@ static void control_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
+/* ---------------------------------------------------------------------
+ * 存储管理任务：独占 SPI1 维护 W25Q64 三分区；每 10 s 或关键事件追加日志，
+ * 收到云端双确认后调用 Storage_Ack() 原地写 0x00，响应 DUMP 命令导出 CSV
+ * --------------------------------------------------------------------- */
 static void storage_task(void *arg)
 {
     uint8_t id[3]={0};
@@ -207,6 +369,7 @@ static void storage_task(void *arg)
         live_diag.stack_store=uxTaskGetStackHighWaterMark(NULL);
     }
 }
+/* 创建消息队列（records/net_out/net_ack）及控制、显示、存储、云端 4 个 RTOS 任务 */
 void Hub_Init(void)
 {
     records=xQueueCreate(6,sizeof(LogRecord_t));

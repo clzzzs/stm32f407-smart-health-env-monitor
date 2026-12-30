@@ -19,6 +19,7 @@
 *.build_log.htm
 *.dbgconf
 build.log
+build_*.log
 DebugConfig/
 RTE/
 build/
